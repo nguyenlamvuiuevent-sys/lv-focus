@@ -318,8 +318,9 @@
     .stage {
       position: relative;
       height: clamp(168px, 31dvh, 290px);
-      display: grid;
-      place-items: center;
+      display: flex;
+      justify-content: center;
+      align-items: stretch;
       margin: 6px 0 2px;
     }
     .stage-glow {
@@ -456,6 +457,8 @@
       transition: transform 0.3s linear;
     }
     .is-wilted-state .progress span { background: #C9B99C; }
+    .is-break .progress span { background: linear-gradient(90deg, var(--sun), var(--pink)); }
+    .is-break .timer { color: #A0702A; }
     .status-line {
       min-height: 1.5em;
       margin: 10px 0 12px;
@@ -648,6 +651,11 @@
     }
     .session-card.is-wilted .eyebrow { color: #8A7660; background: #F1E9DC; }
     .session-card.is-done .eyebrow { color: #3F7D3E; background: #E5F5DF; }
+    .session-card.is-break .eyebrow { color: #8A5F14; background: #FBF0CF; }
+    .session-card .btn + .btn { margin-top: 10px; }
+    .cycle-dots { display: inline-flex; gap: 5px; vertical-align: middle; margin-left: 6px; }
+    .cycle-dots i { width: 9px; height: 9px; border-radius: 50%; background: #E7DCC6; }
+    .cycle-dots i.on { background: var(--green); }
     .session-card h2 { font-weight: 900; font-size: 21px; margin-bottom: 12px; }
     .sess-list { margin: 0 0 16px; display: grid; gap: 10px; }
     .sess-list div {
@@ -950,6 +958,16 @@
                 <button class="switch" id="strictSwitch" role="switch" aria-checked="true" aria-labelledby="strictLabel"></button>
               </div>
             </div>
+
+            <div class="setup-block">
+              <div class="switch-row">
+                <div>
+                  <h3 class="section-title" style="margin:0" id="breakLabel">Tự động nghỉ Pomodoro</h3>
+                  <p>Xong mỗi phiên nghỉ 5 phút, cứ 4 cây nghỉ dài 15 phút. <span id="cycleHint"></span></p>
+                </div>
+                <button class="switch" id="breakSwitch" role="switch" aria-checked="true" aria-labelledby="breakLabel"></button>
+              </div>
+            </div>
           </aside>
 
           <!-- Panel phiên (khi đang trồng / xong) -->
@@ -960,7 +978,12 @@
               <div><dt>Ghi chú</dt><dd id="sessNote">—</dd></div>
               <div><dt>Thời lượng</dt><dd id="sessDur">25 phút</dd></div>
               <div><dt>Strict Mode</dt><dd id="sessStrict">Bật</dd></div>
+              <div><dt>Pomodoro</dt><dd id="sessCycle">1/4</dd></div>
             </dl>
+            <button class="btn btn-soft press" id="breakBtn" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9Z"/><path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17"/><path d="M8 3v3M12 3v3"/></svg>
+              <span id="breakBtnText">Nghỉ ngắn 5 phút</span>
+            </button>
             <button class="btn btn-soft press" id="rainBtn2" aria-pressed="false">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 15a4.5 4.5 0 1 1 .9-8.9A5.5 5.5 0 0 1 18.5 8 3.5 3.5 0 0 1 18 15Z"/><path d="M8 19l-1 2M12 18l-1 3M16 19l-1 2"/></svg>
               <span id="rainBtn2Text">Bật tiếng mưa nhẹ</span>
@@ -1032,7 +1055,8 @@
     const KEY = {
       history: 'lvfocus.history.v1',
       session: 'lvfocus.session.v1',
-      prefs: 'lvfocus.prefs.v1'
+      prefs: 'lvfocus.prefs.v1',
+      brk: 'lvfocus.break.v1'
     };
     const store = {
       get(k, fb) {
@@ -1064,6 +1088,17 @@
       { label: '60p', sec: 3600 }
     ];
     const GRACE_MS = 5000;
+    const CYCLE = 4;
+    const BREAKS = {
+      short: { label: 'Nghỉ ngắn', sec: 300, testSec: 5 },
+      long: { label: 'Nghỉ dài', sec: 900, testSec: 8 }
+    };
+    const BREAK_TIPS = [
+      'Đứng dậy vươn vai, nhìn ra xa 20 giây cho mắt nghỉ ngơi nhé.',
+      'Uống một cốc nước và hít thở thật sâu vài lần.',
+      'Đi lại một chút, tưới nước cho cây thật ngoài đời cũng được!',
+      'Đừng lướt mạng xã hội nha — để đầu óc thật sự được nghỉ.'
+    ];
     const TIPS = [
       'Đặt điện thoại xuống, hít thở sâu và tập trung vào một việc duy nhất.',
       'Uống một ngụm nước, thả lỏng vai — cây đang lớn cùng bạn.',
@@ -1072,7 +1107,7 @@
       'Tắt thông báo không cần thiết để cây lớn thật khỏe nhé.'
     ];
 
-    const defaults = { plantId: 'monstera', durationSec: 1500, strict: true, sound: true, note: '' };
+    const defaults = { plantId: 'monstera', durationSec: 1500, strict: true, sound: true, note: '', autoBreak: true, cycle: 0 };
     let prefs = Object.assign({}, defaults, store.get(KEY.prefs, {}));
     if (!PLANT_BY_ID[prefs.plantId]) prefs.plantId = defaults.plantId;
     if (!(prefs.durationSec >= 6 && prefs.durationSec <= 10800)) prefs.durationSec = defaults.durationSec;
@@ -1081,6 +1116,9 @@
     if (!Array.isArray(history)) history = [];
     let session = store.get(KEY.session, null);
     if (session && (!PLANT_BY_ID[session.plantId] || !session.status)) session = null;
+    if (!Number.isFinite(prefs.cycle) || prefs.cycle < 0) prefs.cycle = 0;
+    let brk = store.get(KEY.brk, null);
+    if (brk && (!session || session.status !== 'done' || !BREAKS[brk.kind] || !(brk.endAt > 0))) brk = null;
 
     let gardenFilter = 'all';
     let rainOn = false;
@@ -1095,6 +1133,7 @@
     const savePrefs = () => store.set(KEY.prefs, prefs);
     const saveSession = () => (session ? store.set(KEY.session, session) : store.del(KEY.session));
     const saveHistory = () => store.set(KEY.history, history);
+    const saveBreak = () => (brk ? store.set(KEY.brk, brk) : store.del(KEY.brk));
 
     /* ================= Vẽ cây bằng SVG ================= */
     let uid = 0;
@@ -1296,6 +1335,13 @@
         });
         this.tone({ type: 'sine', f0: 2093, t: 0.62, dur: 0.5, vol: 0.03 });
       },
+      bell() {
+        if (!this.ok()) return;
+        [[880, 0], [659.25, 0.22], [880, 0.6], [659.25, 0.82]].forEach(([f, t]) => {
+          this.tone({ type: 'sine', f0: f, t, dur: 0.9, vol: 0.11, attack: 0.01 });
+          this.tone({ type: 'sine', f0: f * 3, t, dur: 0.4, vol: 0.02 });
+        });
+      },
       wilt() {
         if (!this.ok()) return;
         this.tone({ type: 'sine', f0: 440, f1: 196, dur: 0.75, vol: 0.1, attack: 0.02 });
@@ -1404,6 +1450,11 @@
       sessNote: $('#sessNote'),
       sessDur: $('#sessDur'),
       sessStrict: $('#sessStrict'),
+      sessCycle: $('#sessCycle'),
+      breakBtn: $('#breakBtn'),
+      breakBtnText: $('#breakBtnText'),
+      breakSwitch: $('#breakSwitch'),
+      cycleHint: $('#cycleHint'),
       sessTip: $('#sessTip'),
       rainBtn: $('#rainBtn'),
       rainBtn2: $('#rainBtn2'),
@@ -1559,7 +1610,8 @@
     function renderTimer() {
       const st = status();
       let remainingSec;
-      if (st === 'running') remainingSec = Math.ceil(Math.max(0, session.endAt - Date.now()) / 1000);
+      if (brk) remainingSec = Math.ceil(Math.max(0, brk.endAt - Date.now()) / 1000);
+      else if (st === 'running') remainingSec = Math.ceil(Math.max(0, session.endAt - Date.now()) / 1000);
       else if (st === 'idle') remainingSec = prefs.durationSec;
       else if (st === 'done') remainingSec = 0;
       else remainingSec = Math.max(0, session.durationSec - session.focusedSec);
@@ -1567,9 +1619,12 @@
       if (remainingSec !== lastSecond) {
         el.timer.textContent = fmtClock(remainingSec);
         lastSecond = remainingSec;
-        document.title = st === 'running' ? `${fmtClock(remainingSec)} · LV Focus` : 'LV Focus — Khu vườn tập trung';
+        document.title = brk
+          ? `☕ ${fmtClock(remainingSec)} · ${BREAKS[brk.kind].label}`
+          : st === 'running' ? `${fmtClock(remainingSec)} · LV Focus` : 'LV Focus — Khu vườn tập trung';
       }
-      el.progress.style.transform = `scaleX(${progress().toFixed(4)})`;
+      const p = brk ? clamp((Date.now() - brk.startAt) / (brk.endAt - brk.startAt), 0, 1) : progress();
+      el.progress.style.transform = `scaleX(${p.toFixed(4)})`;
     }
 
     function renderPresets() {
@@ -1599,7 +1654,11 @@
       el.minus.disabled = !isTest && prefs.durationSec <= 60;
       el.plus.disabled = prefs.durationSec >= 180 * 60;
       el.strict.setAttribute('aria-checked', String(prefs.strict));
+      el.breakSwitch.setAttribute('aria-checked', String(prefs.autoBreak));
+      el.cycleHint.textContent = prefs.cycle % CYCLE ? `Đang ở cây ${prefs.cycle % CYCLE + 1}/${CYCLE} của chu kỳ.` : '';
     }
+
+    const cycleDots = (n) => `${n}/${CYCLE}<span class="cycle-dots" aria-hidden="true">${Array.from({ length: CYCLE }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
 
     function syncAudioButtons() {
       el.soundBtn.innerHTML = prefs.sound ? ICON_SOUND_ON : ICON_SOUND_OFF;
@@ -1614,6 +1673,7 @@
     function updateUI() {
       const st = status();
       document.body.classList.toggle('is-running', st === 'running');
+      document.body.classList.toggle('is-break', !!brk);
       el.stageCard.classList.toggle('is-wilted-state', st === 'wilted');
 
       el.presets.hidden = st !== 'idle';
@@ -1630,6 +1690,10 @@
         btn.classList.add('btn-danger');
         el.mainBtnText.textContent = 'Bỏ cuộc (Hủy phiên)';
         el.status.textContent = session.strict ? 'Đang tập trung · Strict Mode bật' : 'Đang tập trung · cây đang lớn dần';
+      } else if (brk) {
+        btn.classList.add('btn-primary');
+        el.mainBtnText.textContent = 'Bỏ qua nghỉ · Trồng tiếp';
+        el.status.textContent = `${BREAKS[brk.kind].label} ${fmtDur((brk.endAt - brk.startAt) / 1000)} ☕ — thư giãn một chút nhé.`;
       } else if (st === 'done') {
         btn.classList.add('btn-teal');
         el.mainBtnText.textContent = 'Trồng cây mới';
@@ -1645,14 +1709,21 @@
         const p = PLANT_BY_ID[session.plantId];
         el.sessionCard.classList.toggle('is-done', st === 'done');
         el.sessionCard.classList.toggle('is-wilted', st === 'wilted');
-        el.sessEyebrow.textContent = st === 'running' ? 'Đang trồng' : st === 'done' ? 'Đã trưởng thành' : 'Đã héo';
+        el.sessionCard.classList.toggle('is-break', !!brk);
+        el.sessEyebrow.textContent = brk ? `${BREAKS[brk.kind].label} ☕` : st === 'running' ? 'Đang trồng' : st === 'done' ? 'Đã trưởng thành' : 'Đã héo';
+        const cycleNo = st === 'running' ? prefs.cycle % CYCLE + 1 : st === 'done' ? (session.cycleNo || 1) : 0;
+        el.sessCycle.innerHTML = st === 'wilted' ? 'Bắt đầu lại chu kỳ' : cycleDots(cycleNo);
+        el.breakBtn.hidden = !(st === 'done' && !brk);
+        if (st === 'done') el.breakBtnText.textContent = `${BREAKS[nextBreakKind()].label} ${fmtDur(breakSec(nextBreakKind()))}`;
         el.sessTitle.textContent = p.name;
         el.sessNote.textContent = session.note || '—';
         el.sessDur.textContent = st === 'wilted'
           ? `${fmtDur(session.focusedSec)} / ${fmtDur(session.durationSec)}`
           : fmtDur(session.durationSec);
         el.sessStrict.textContent = session.strict ? 'Bật (5 giây ân hạn)' : 'Tắt';
-        el.sessTip.textContent = st === 'running'
+        el.sessTip.textContent = brk
+          ? BREAK_TIPS[Math.floor(brk.startAt / 1000) % BREAK_TIPS.length]
+          : st === 'running'
           ? TIPS[Math.floor(session.startAt / 1000) % TIPS.length]
           : st === 'done'
             ? 'Cây đã được chuyển vào Khu vườn. Nghỉ 5 phút rồi trồng tiếp nhé!'
@@ -1673,6 +1744,11 @@
       ticker = null;
     }
     function tick() {
+      if (brk) {
+        if (Date.now() >= brk.endAt) endBreak(false);
+        else renderTimer();
+        return;
+      }
       if (!session || session.status !== 'running') { stopLoop(); return; }
       if (Date.now() >= session.endAt) { complete(); return; }
       const st = stageOf(progress());
@@ -1741,8 +1817,12 @@
       session.stage = 3;
       session.focusedSec = session.durationSec;
       session.hiddenAt = null;
+      prefs.cycle = (prefs.cycle || 0) + 1;
+      session.cycleNo = (prefs.cycle - 1) % CYCLE + 1;
+      savePrefs();
       addHistory('grown', session.durationSec);
       saveSession();
+      if (prefs.autoBreak) startBreak(nextBreakKind(), session.endAt, true);
       lastSecond = -1;
       renderPlant({ pop: true });
       renderTimer();
@@ -1766,6 +1846,8 @@
       session.stage = Math.min(2, stageOf(elapsed / session.durationSec));
       session.reason = reason;
       session.hiddenAt = null;
+      prefs.cycle = 0;
+      savePrefs();
       addHistory('wilted', elapsed, reason);
       saveSession();
       lastSecond = -1;
@@ -1796,7 +1878,45 @@
       }, 3000);
     }
 
+    /* ================= Nghỉ Pomodoro ================= */
+    // Cây thứ 4, 8, 12… của chu kỳ được nghỉ dài
+    function nextBreakKind() {
+      const n = session && session.cycleNo ? session.cycleNo : (prefs.cycle - 1) % CYCLE + 1;
+      return n === CYCLE ? 'long' : 'short';
+    }
+    function breakSec(kind) {
+      const isTest = session && session.durationSec < 60;
+      return isTest ? BREAKS[kind].testSec : BREAKS[kind].sec;
+    }
+    function startBreak(kind, from = Date.now(), quiet = false) {
+      if (!session || session.status !== 'done') return;
+      const sec = breakSec(kind);
+      const endAt = from + sec * 1000;
+      if (endAt <= Date.now()) return; // quay lại app khi giờ nghỉ đã trôi qua
+      brk = { kind, startAt: from, endAt };
+      saveBreak();
+      lastSecond = -1;
+      startLoop();
+      updateUI();
+      if (!quiet) toast(`${BREAKS[kind].label} ${fmtDur(sec)} bắt đầu ☕`);
+    }
+    function endBreak(skipped) {
+      if (!brk) return;
+      const kind = brk.kind;
+      brk = null;
+      saveBreak();
+      stopLoop();
+      if (kind === 'long' && prefs.cycle % CYCLE === 0) { prefs.cycle = 0; savePrefs(); }
+      if (!skipped) {
+        Sound.bell();
+        if (navigator.vibrate) { try { navigator.vibrate([60, 80, 60]); } catch (e) { /* không hỗ trợ */ } }
+        toast('Hết giờ nghỉ! Sẵn sàng trồng cây tiếp chưa? 🌱', 'success');
+      }
+      newPlant();
+    }
+
     function newPlant() {
+      if (brk) { brk = null; saveBreak(); stopLoop(); }
       session = null;
       saveSession();
       lastSecond = -1;
@@ -1928,7 +2048,8 @@
 
     el.mainBtn.addEventListener('click', () => {
       const st = status();
-      if (st === 'idle') start();
+      if (brk) endBreak(true);
+      else if (st === 'idle') start();
       else if (st === 'running') giveUp();
       else newPlant();
     });
@@ -1989,6 +2110,17 @@
       toast(prefs.strict ? 'Strict Mode bật — rời app quá 5 giây cây sẽ héo.' : 'Strict Mode tắt — bạn có thể chuyển tab thoải mái.');
     });
 
+    el.breakSwitch.addEventListener('click', () => {
+      if (status() !== 'idle') return;
+      prefs.autoBreak = !prefs.autoBreak;
+      savePrefs();
+      syncSetup();
+      toast(prefs.autoBreak ? 'Tự động nghỉ bật — xong phiên sẽ nghỉ 5 phút ☕' : 'Tự động nghỉ tắt — bạn tự quyết định khi nào nghỉ.');
+    });
+    el.breakBtn.addEventListener('click', () => {
+      if (status() === 'done' && !brk) startBreak(nextBreakKind());
+    });
+
     el.soundBtn.addEventListener('click', () => {
       prefs.sound = !prefs.sound;
       savePrefs();
@@ -2044,6 +2176,16 @@
       if (session && session.status === 'running') {
         if (Date.now() >= session.endAt) complete();
         else startLoop();
+      }
+    } else if (brk) {
+      if (Date.now() >= brk.endAt) {
+        if (brk.kind === 'long' && prefs.cycle % CYCLE === 0) { prefs.cycle = 0; savePrefs(); }
+        brk = null;
+        saveBreak();
+        session = null;
+        saveSession();
+      } else {
+        startLoop();
       }
     }
     renderPlant();
