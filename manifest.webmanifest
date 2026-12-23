@@ -2,14 +2,14 @@
   "id": "/",
   "name": "LV Focus",
   "short_name": "LV Focus",
-  "description": "Đồng hồ tập trung tối giản.",
+  "description": "LV Focus - Khu vuon tap trung Pixel Art 16-bit.",
   "lang": "vi",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#FAFBF9",
-  "theme_color": "#FAFBF9",
+  "background_color": "#2E6B47",
+  "theme_color": "#2E6B47",
   "icons": [
     {
       "src": "/icon-192.png",
